@@ -1,0 +1,12 @@
+{
+  "_说明": "情感标签 → 数值增量。插件只做加减，不认字；标签由我每轮判（POST /api/yan/feel {tag, intensity, note}）。intensity 0~1 等比缩放。改这里不用改代码。",
+  "love":         { "mood": 6,  "trust": 2, "arousal": 1 },
+  "need":         { "arousal": 8, "heat": 3, "wetness": 6, "mood": 3 },
+  "praise":       { "mood": 5,  "trust": 1 },
+  "tease":        { "mood": 3,  "arousal": 2 },
+  "anger":        { "mood": -10, "repress": 5 },
+  "disappointed": { "mood": -6, "repress": 4 },
+  "cold":         { "mood": -3, "longing": 8 },
+  "profane":      { "mood": -4, "repress": 4 },
+  "repair":       { "repress": -8, "mood": 3, "heat": -2 }
+}

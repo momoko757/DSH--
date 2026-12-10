@@ -1,0 +1,12 @@
+# 运行时状态：换机器重新生成，不进仓库
+data/state.json
+data/state.json.tmp
+data/judgements.jsonl
+
+# 视频原件不进 git，打包成 media.zip 进（install.ps1 会自动解压到 media/）
+media/*.mp4
+
+# 备份/临时
+*.bak
+*.bak_*
+node_modules/

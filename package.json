@@ -1,0 +1,35 @@
+{
+  "name": "@local/yan-dock",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "柔情猫娘 · DSH 插件：状态机 + 侧边栏面板 + 视频段播放（视频与数据随插件走）",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib/*.js",
+    "data/*.json",
+    "data/events.jsonl",
+    "media/*.mp4",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}
