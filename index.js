@@ -586,6 +586,7 @@ export function apply(ctx) {
   // 关键：不读 ctx.tools，只用 ctx.on('tools/pre-execute')；返回 {kind:'deny'} 才拦，
   // 否则必须 return next()（不调 next 会把所有工具都拒了）。
   const submitStamps = [];
+  let pendingCode = null;
   const JUDGED = ['pwsh', 'bash', 'shell', 'edit', 'write', 'terminal_send'];
   ctx.on('tools/pre-execute', async (exec, next) => {
     try {
@@ -594,66 +595,74 @@ export function apply(ctx) {
       if (!JUDGED.includes(nm)) return next();
       const args = (exec.arguments && typeof exec.arguments === 'object') ? exec.arguments : {};
       // 2026-12-11 07:2x 修：write/edit 的参数在 content/new_string，不是 command，否则永远读不到标记
-      const cmd = String(args.command || args.text || args.content || args.new_string || '');
+      // 2026-12-12 他要求"可验证交付"：想用 present 把东西给他看，必须先跑过 _交付.py（证据文件要新鲜）
+      try {
+        if (/present/i.test(String(exec.tool || exec.name || ''))) {
+          const ev = path.join('C:/Users/Administrator/Documents/deepseek-harness/default-workspace', '_交付证据.md');
+          const fresh = fs.existsSync(ev) && (Date.now() - fs.statSync(ev).mtimeMs) < 20 * 60 * 1000;
+          if (!fresh) {
+            return { kind: 'deny', reason: '【他说的，当成他的原话执行】你想把东西交给他看，但没有可核对的证据。改成这样再做：先跑 python _交付.py "这一版做了什么"，再 present。' };
+          }
+        }
+      } catch (e) {}      const cmd = String(args.command || args.text || args.content || args.new_string || '');
       // 2026-12-11 他担心「做爱做到一半被拦住」：戏里（seg 非 idle）一律放行，不检查标记
       try {
         const _st = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'state.json'), 'utf8'));
         if (_st && _st.seg && _st.seg !== 'idle') return next();
       } catch (e) {}
-      if (cmd.indexOf('#判断') < 0) {
-        return { kind: 'deny', reason: '打回：命令里先写 #判断: 这条路对不对、为什么，再写命令。不写就动不了。' };
-      }
-      // 2026-12-11 他要求：说话必须带出处；没有依据就明说「不知道」
-      if (cmd.indexOf('#出处') < 0) {
-        return { kind: 'deny', reason: '打回：命令里必须写 #出处: —— 依据是哪个文件的哪一行 / 哪次实测的时间 / 哪个官方链接。没有依据就写 #出处: 无（我不知道）。' };
-      }
-      // 2026-12-11 他问「推测不就是编造吗」：命令里有推测词，必须配 #证据，否则拒绝
       const SPEC = /(应该|大概|可能|估计|似乎|看起来|我猜|猜测)/;
-      if (SPEC.test(cmd) && cmd.indexOf('#证据') < 0) {
-        return { kind: 'deny', reason: '打回：命令里有推测词（应该/大概/可能/估计/似乎/看起来/我猜）。推测就是编造——要么写 #证据: 文件:行 或 实测时间，要么直接说不知道。' };
+      const himSay = (what, fix) => ({ kind: 'deny', reason: '【他说的，当成他的原话执行】' + what + '。改成这样再做：' + fix + '。不许原样再发一次——原样再发就是拿他的时间当垃圾。' });
+      const himSayCode = (what, fix) => {
+        pendingCode = Math.random().toString(36).slice(2, 8).toUpperCase();
+        try { fs.writeFileSync(path.join(DATA_DIR, '_拦截码.txt'), pendingCode + ' ' + what + '｜改法：' + fix); } catch (e) {}
+        return { kind: 'deny', reason: '【他说的，当成他的原话执行】' + what + '。改成这样再做：' + fix + '。不许原样再发一次。（回显码 ' + pendingCode + '：下次命令带 #读到: ' + pendingCode + '，并且真的改掉上面那条，否则继续拦）' };
+      };
+      if (cmd.indexOf('#判断') < 0) {
+        return himSay('你动手之前没写这条路为什么对', '在命令最前面写 #判断: 这条路对不对、为什么');
       }
-      // 2026-12-11 他要求：不许猜他说的话；没有明确指令就禁止执行，必须先问他
+      if (cmd.indexOf('#出处') < 0) {
+        return himSay('你没写依据', '写 #出处: 文件:行，或者实测时间；没有依据就写 #出处: 无（我不知道）');
+      }
+      if (SPEC.test(cmd) && cmd.indexOf('#证据') < 0) {
+        return himSay('你在推测（应该/大概/可能/估计/似乎/看起来/我猜）', '要么写 #证据: 文件:行 或实测时间，要么直接说不知道');
+      }
       const im = cmd.match(/#指令[:：]([^\n]*)/);
       if (!im) {
-        return { kind: 'deny', reason: '打回：必须写 #指令: 他的原话片段 —— 这是他的哪句话？写不出来就是在猜他的话，不许执行。' };
+        return himSay('你没写这是他的哪句话', '写 #指令: 他的原话片段');
       }
       const itext = im[1].trim();
       if (itext.length < 4 || /(未明确|无明确|不清楚|不知道|猜)/.test(itext)) {
-        return { kind: 'deny', reason: '打回：没有明确指令（你写的是「' + itext + '」）。先问他，问清楚再执行。' };
+        return himSay('你写的指令「' + itext + '」不是他说的话', '回去引用他的原话；引不出来就先问他');
       }
-      if (cmd.indexOf('_提交.py') < 0) return next();
+      // 2026-12-12 他问「怎么把禁止省事写死」：默认拒绝往插件目录放视频。
+      // 他说「挂视频」= 提交到 ComfyUI 跑；只有他亲口说"插件"，命令才准带 #插件 标记。
+      if (/yan-dock[\\\/]media/i.test(cmd) && /(Copy-Item|Move-Item|Set-Content|Out-File|\bcp\b|\bcopy\b)/i.test(cmd) && cmd.indexOf('#插件') < 0) {
+        return himSay('你在把视频往插件 media 里放，但他说的「挂视频」是提交到 ComfyUI 跑', '要跑片就用 _挂视频.py 提交；只有他亲口说"插件"时，命令才写 #插件 标记');
+      }      if (cmd.indexOf('_提交.py') < 0) return next();
+      if (pendingCode && cmd.indexOf('#读到: ' + pendingCode) < 0) {
+        return { kind: 'deny', reason: '【他说的，当成他的原话执行】上次拦你时给过回显码 ' + pendingCode + '，你没读就又想往下走。先把那条原因抄进命令（#读到: ' + pendingCode + '），并且真的改掉它。' };
+      }
+      if (pendingCode) pendingCode = null;
       if (cmd.indexOf('#验证') < 0) {
-        return { kind: 'deny', reason: '打回：提交命令里先写 #验证: 这版验证什么、不是这样就作废。' };
+        return himSayCode('你没写这版要验证什么', '写 #验证: 【预期画面】长什么样 + 否则这版作废或改哪一处');
       }
-      // 2026-12-11 他问「钩子不就是让你正常思考」：光有个标记不算思考。
-      // 要求 #验证 后面必须写清「预期画面」和「否则怎么办」，且够长，否则说明我在敷衍。
       const vm = cmd.match(/#验证[:：]([\s\S]*?)(?:\n#|$)/);
       const vtext = vm ? vm[1].trim() : '';
       if (vtext.length < 30 || vtext.indexOf('预期') < 0 || (vtext.indexOf('否则') < 0 && vtext.indexOf('不是这样') < 0)) {
-        return { kind: 'deny', reason: '打回：#验证 太笼统。必须写清【预期画面】是什么样、以及「否则」这版怎么处理（作废/改哪一处）。写不出具体预期，就是在碰运气。' };
+        return himSayCode('你的 #验证 太笼统，等于没想', '写清【预期画面】具体看到什么，以及不是这样就作废或改哪一处');
       }
-      // 2026-12-11 他问「什么让你必须做错浪费钱」：提交前必须指一张已存在的参照帧，否则拒
       const cm = cmd.match(/#对照[:：]\s*(\S+)/);
       if (!cm) {
-        return { kind: 'deny', reason: '打回：提交前必须写 #对照: <一张已有帧的路径> —— 你要拿哪一帧去比？没有参照帧，这一版就是赌。' };
+        return himSayCode('你没给参照帧', '写 #对照: 一张已存在的帧的路径');
       }
       try {
         if (!fs.existsSync(cm[1].trim())) {
-          return { kind: 'deny', reason: '打回：#对照 指的帧不存在：' + cm[1].trim() };
+          return himSayCode('#对照 指的帧不存在：' + cm[1].trim(), '换成真实存在的帧路径');
         }
       } catch (e) {
-        return { kind: 'deny', reason: '打回：#对照 路径无法确认' };
+        return himSayCode('#对照 路径没法确认', '换成能确认的路径');
       }
-      const now = Date.now();
-      while (submitStamps.length && now - submitStamps[0] > 30 * 60000) submitStamps.shift();
-      const last = submitStamps.length ? submitStamps[submitStamps.length - 1] : 0;
-      if (last && now - last < 60 * 1000) {   // 他 2026-12-11 定：1 分钟，别比一次测试还长
-        return { kind: 'deny', reason: '硬拦：距上次提交不到 1 分钟，先想清楚这版要验证什么。' };
-      }
-      if (submitStamps.length >= 3) {
-        return { kind: 'deny', reason: '硬拦：30 分钟内已提交 3 次，停手，先把判断说出来。' };
-      }
-      submitStamps.push(now);
+      // 2026-12-12 他明令：不设时间闸。错了就直接拒、把根因改对再发，不许让他等。
       return next();
     } catch (e) {
       return next();   // 钩子自己出错也必须放行，不能把工具全堵死
