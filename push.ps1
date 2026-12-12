@@ -14,7 +14,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 
 if (-not (Test-Path .git)) { git init | Out-Host }
 git add . | Out-Host
-$msg = "yan-dock 0.4.0：状态机 + 称呼 + 记忆 + 视频段（小喵在片子里，我是砚）"
+$msg = "yan-dock 0.4.0：状态机 + 称呼 + 记忆 + 视频段（小喵在片子里）"
 git commit -m $msg | Out-Host
 
 $hasOrigin = (git remote 2>$null) -contains "origin"

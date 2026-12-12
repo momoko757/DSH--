@@ -42,4 +42,4 @@ if ($dsh) {
 # 3) 完
 Write-Host ""
 Write-Host "装完了。重启 DSH，右侧栏会出现「柔情猫娘」。" -ForegroundColor Cyan
-Write-Host "插件名是柔情猫娘，片子里的角色叫小喵，面板里跟你说话的叫砚。" -ForegroundColor Cyan
+Write-Host "插件名是柔情猫娘，片子里的角色叫小喵。" -ForegroundColor Cyan
